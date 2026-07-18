@@ -32,12 +32,16 @@ import 'source_record.dart';
 ///    `Err(sourceRecordTypeMismatch)`. After this pass every downstream
 ///    engine can dispatch on the declared field type without runtime
 ///    sniffing.
-/// 3. **Streak short-circuit** — if any measure is `StreakMeasure`
+/// 3. Filter records by the query's filter list. This stage feeds
+///    every downstream pipeline, streak included — filters select the
+///    record set a measure computes over, before any grouping.
+/// 4. **Streak short-circuit** — if any measure is `StreakMeasure`
 ///    (which the validator guarantees means there's exactly one
 ///    measure, via `streakNotCombinable`), delegate to `StreakExecutor`
-///    and return its `TableResult`. The streak pipeline ignores
-///    `groupBys`, `sort`, `limit`, and `derivedOperation`.
-/// 4. Filter records by the query's filter list.
+///    and return its `TableResult`. The streak pipeline honors
+///    `filters` (applied in step 3) and ignores `groupBys`, `sort`,
+///    `limit`, and `derivedOperation` — each of which the validator
+///    rejects on streak queries.
 /// 5. Build per-measure aggregator closures (one per measure; each
 ///    captures its field resolution / dispatch table). Pre-compute
 ///    effective labels (auto-labels for measures with null `label`)
@@ -170,14 +174,31 @@ abstract class AnalyticsExecutor {
       validated.add(r);
     }
 
-    // Streak takes its own pipeline — no group-by, no derived op.
-    // `streakNotCombinable` (in the validator) ensures that whenever
-    // a streak measure is present in `query.measures`, it is the only
-    // measure; so checking `measures.length == 1 && measures.single is
-    // StreakMeasure` is equivalent to "contains streak."
+    // Filter. Applies to every pipeline, streak included: the
+    // validator accepts filters on streak queries (unlike
+    // sort/limit/HAVING/groupBys, which it rejects), so the executor
+    // honors them here, upstream of every measure. Runs after the
+    // type-mismatch pass because FilterEngine's typed comparisons
+    // rely on record values matching their declared field types.
+    final filtered = <SourceRecord>[];
+    for (final r in validated) {
+      if (FilterEngine.matchesAll(r, query.filters)) {
+        filtered.add(r);
+      }
+    }
+
+    // Streak takes its own pipeline — no group-by, no derived op —
+    // downstream of the filter pass, so streaks compute over the
+    // filtered record set. `streakNotCombinable` (in the validator)
+    // ensures that whenever a streak measure is present in
+    // `query.measures`, it is the only measure; so checking
+    // `measures.length == 1 && measures.single is StreakMeasure` is
+    // equivalent to "contains streak."
     final measures = query.measures;
     if (measures.length == 1 && measures.single is StreakMeasure) {
       if (asOf == null) {
+        // Caller-contract check, independent of data — fires even
+        // when the filters leave no records.
         return const Err(
           AnalyticsError(
             kind: AnalyticsErrorKind.preconditionViolation,
@@ -190,18 +211,10 @@ abstract class AnalyticsExecutor {
       return Ok(
         StreakExecutor.execute(
           measures.single as StreakMeasure,
-          validated,
+          filtered,
           asOf: asOf,
         ),
       );
-    }
-
-    // Filter.
-    final filtered = <SourceRecord>[];
-    for (final r in validated) {
-      if (FilterEngine.matchesAll(r, query.filters)) {
-        filtered.add(r);
-      }
     }
 
     // Build per-measure aggregator closures up front. Each closure

@@ -450,7 +450,10 @@ class FieldMeasure extends Measure {
 ///
 /// `StreakMeasure` ignores `groupBys`, `sort`, and `derivedOperation`
 /// at execution time. The validator rejects queries that try to
-/// combine it with any of those.
+/// combine it with any of those. Query `filters` are honored: they
+/// select the record set the streak computes over, before per-entity
+/// grouping. An entity whose records are all excluded by the filters
+/// produces no row.
 ///
 /// ## Worked example
 ///

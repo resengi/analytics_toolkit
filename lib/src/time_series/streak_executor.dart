@@ -12,6 +12,13 @@ import 'time_grain.dart';
 /// Streak execution is its own pipeline because the measure ignores
 /// `groupBys`, `sort`, and `derivedOperation`.
 ///
+/// `AnalyticsExecutor` applies the query's filter list before
+/// delegating here, so the records passed to [execute] are the
+/// post-filter set. Per-entity grouping runs over that set: an entity
+/// appears in the result iff at least one of its records passed the
+/// filters, and each entity's scheduled/completed date sets are built
+/// from its surviving records only.
+///
 /// The result is a [TableResult] with one row per entity and four
 /// columns:
 ///
