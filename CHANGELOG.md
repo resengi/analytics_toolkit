@@ -2,6 +2,31 @@
 
 
 
+## 2026-07-19
+
+### Changes
+
+---
+
+Packages with breaking changes:
+
+ - There are no breaking changes in this release.
+
+Packages with other changes:
+
+ - [`analytics_toolkit` - `v0.2.1`](#analytics_toolkit---v021)
+
+---
+
+#### `analytics_toolkit` - `v0.2.1`
+
+ - **FIX**: Small patch to filtering in streak tables ([#3](https://github.com/resengi/analytics_toolkit/issues/3)). ([172c226f](https://github.com/resengi/analytics_toolkit/commit/172c226fddef5bd6077721f65401963540332282))
+
+## 0.2.1
+
+ - **FIX**: Small patch to filtering in streak tables ([#3](https://github.com/resengi/analytics_toolkit/issues/3)). ([172c226f](https://github.com/resengi/analytics_toolkit/commit/172c226fddef5bd6077721f65401963540332282))
+
+
 ## 2026-06-02
 
 ### Changes
@@ -73,5 +98,6 @@ This release establishes the foundational API surface:
 - **Persistence** — `AnalyticsWidgetSpec` plus `WidgetPayloadCodec` round-trip user-built widget specs to JSON with a schema-version guard for forward compatibility.
 - **Caching and change events** — `SourceSnapshotCache` for records-layer caching (in-flight dedup, scoped invalidation, discard-on-completion for stale fetches) and `AnalyticsChange` / `AnalyticsChangeKind` for typed listener invalidation.
 - **Zero external dependencies** — only `dart:core` and `dart:convert`.nd `AnalyticsChange` / `AnalyticsChangeKind` for typed listener invalidation.
+- **Zero external dependencies** — only `dart:core` and `dart:convert`.`dart:convert`.nd `AnalyticsChange` / `AnalyticsChangeKind` for typed listener invalidation.
 - **Zero external dependencies** — only `dart:core` and `dart:convert`.`dart:convert`.nd `AnalyticsChange` / `AnalyticsChangeKind` for typed listener invalidation.
 - **Zero external dependencies** — only `dart:core` and `dart:convert`.
