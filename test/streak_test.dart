@@ -9,7 +9,9 @@ import 'package:test/test.dart';
 /// `longestStreak` (measure, integer). Rows are sorted by current
 /// streak desc, then longest streak desc, then entity label asc.
 /// `topN` truncates the result; the dropped count is reported as
-/// `truncatedCount`. `asOf` is required.
+/// `truncatedCount`. `asOf` is required. Query filters select the
+/// records the streak computes over, before per-entity grouping —
+/// an entity with no surviving records produces no row.
 void main() {
   /// Builds a habits source. The status field is an enumeration and
   /// the entityLabelField is a separate string field.
@@ -57,6 +59,16 @@ void main() {
         aggregatable: false,
         sortable: true,
       ),
+      FieldDef(
+        sourceId: 'habits',
+        fieldId: 'active',
+        displayName: 'Active',
+        fieldType: FieldType.boolean,
+        filterable: true,
+        groupable: true,
+        aggregatable: false,
+        sortable: true,
+      ),
     ],
   );
 
@@ -80,24 +92,38 @@ void main() {
     required int day,
     required String status,
     String? label,
+    bool? active,
   }) => SourceRecord(
     fields: {
       'habitId': StringValue(id),
       'scheduledAt': DateTimeValue(DateTime(2026, 5, day)),
       'status': EnumValue(status),
       if (label != null) 'label': StringValue(label),
+      if (active != null) 'active': BoolValue(active),
     },
   );
 
   Result<AnalyticsResult, AnalyticsError> run(
     StreakMeasure measure,
     List<SourceRecord> records, {
+    List<Filter> filters = const [],
     DateTime? asOf,
   }) => AnalyticsExecutor.execute(
-    query: AnalyticsQuerySpec(source: 'habits', measures: [measure]),
+    query: AnalyticsQuerySpec(
+      source: 'habits',
+      measures: [measure],
+      filters: filters,
+    ),
     records: records,
     sources: [habitsSource()],
     asOf: asOf,
+  );
+
+  /// `active == true` — the filter group's standard entity selector.
+  Filter activeIsTrue() => Filter(
+    fieldRef: refOf('active'),
+    operator: FilterOperator.equals,
+    value: const BoolValue(true),
   );
 
   // ────────────────────────────────────────────────────────────────────
@@ -309,6 +335,187 @@ void main() {
       final result = run(
         streak(),
         [record(id: 'h1', day: 1, status: 'done')],
+        // asOf intentionally omitted
+      );
+      expect(result.isErr, isTrue);
+      expect(result.errOrNull!.kind, AnalyticsErrorKind.preconditionViolation);
+    });
+  });
+
+  // ────────────────────────────────────────────────────────────────────
+  // Filters select the input record set
+  // ────────────────────────────────────────────────────────────────────
+
+  group('filters select the input record set', () {
+    test('entity whose records all fail the filters produces no row', () {
+      // h1 and h2 share an identical done history (days 1-3). All of
+      // h1's records carry active=true, all of h2's active=false.
+      // Unfiltered, both entities appear. Filtering active == true
+      // keeps h1's row — with the same streak values the unfiltered
+      // run gives it — and h2 vanishes entirely rather than appearing
+      // with a zero streak.
+      final records = <SourceRecord>[
+        for (final d in [1, 2, 3]) ...[
+          record(id: 'h1', day: d, status: 'done', active: true),
+          record(id: 'h2', day: d, status: 'done', active: false),
+        ],
+      ];
+      final asOf = DateTime(2026, 5, 3);
+
+      final unfiltered =
+          run(streak(), records, asOf: asOf).okOrNull as TableResult;
+      expect(unfiltered.rowCount, 2);
+
+      final table =
+          run(streak(), records, filters: [activeIsTrue()], asOf: asOf).okOrNull
+              as TableResult;
+      expect(table.rowCount, 1);
+      expect(
+        table.columnByLabel('entityId')!.values.single,
+        const StringValue('h1'),
+      );
+      expect(
+        table.columnByLabel('currentStreak')!.values.single,
+        const IntValue(3),
+      );
+      expect(
+        table.columnByLabel('longestStreak')!.values.single,
+        const IntValue(3),
+      );
+    });
+
+    test('record-level narrowing rebuilds the scheduled/completed sets', () {
+      // One entity: days 1-2 done, day 3 skipped, days 4-5 done.
+      // Unfiltered, the uncompleted day 3 breaks the run: current 2,
+      // longest 2. Filtering status != 'skipped' drops day 3 from the
+      // scheduled set entirely, so the two runs join: current 4,
+      // longest 4. Also pins that notEquals reaches the streak
+      // pipeline.
+      final records = [
+        record(id: 'h1', day: 1, status: 'done'),
+        record(id: 'h1', day: 2, status: 'done'),
+        record(id: 'h1', day: 3, status: 'skipped'),
+        record(id: 'h1', day: 4, status: 'done'),
+        record(id: 'h1', day: 5, status: 'done'),
+      ];
+      final asOf = DateTime(2026, 5, 5);
+
+      final unfiltered =
+          run(streak(), records, asOf: asOf).okOrNull as TableResult;
+      expect(
+        unfiltered.columnByLabel('currentStreak')!.values.single,
+        const IntValue(2),
+      );
+      expect(
+        unfiltered.columnByLabel('longestStreak')!.values.single,
+        const IntValue(2),
+      );
+
+      final table =
+          run(
+                streak(),
+                records,
+                filters: [
+                  Filter(
+                    fieldRef: refOf('status'),
+                    operator: FilterOperator.notEquals,
+                    value: const EnumValue('skipped'),
+                  ),
+                ],
+                asOf: asOf,
+              ).okOrNull
+              as TableResult;
+      expect(
+        table.columnByLabel('currentStreak')!.values.single,
+        const IntValue(4),
+      );
+      expect(
+        table.columnByLabel('longestStreak')!.values.single,
+        const IntValue(4),
+      );
+    });
+
+    test('filters that remove every record yield an empty table', () {
+      // No entity survives → zero rows and truncatedCount 0, not an
+      // error. The 4-column shape is preserved even when empty.
+      final records = [
+        record(id: 'h1', day: 1, status: 'done', active: false),
+        record(id: 'h2', day: 1, status: 'done', active: false),
+      ];
+      final result = run(
+        streak(),
+        records,
+        filters: [activeIsTrue()],
+        asOf: DateTime(2026, 5, 1),
+      );
+      expect(result.isOk, isTrue);
+      final table = result.okOrNull as TableResult;
+      expect(table.rowCount, 0);
+      expect(table.truncatedCount, 0);
+      expect(table.columns, hasLength(4));
+    });
+
+    test('inList keeps only the listed entities', () {
+      final records = [
+        record(id: 'h1', day: 1, status: 'done'),
+        record(id: 'h2', day: 1, status: 'done'),
+        record(id: 'h3', day: 1, status: 'done'),
+      ];
+      final table =
+          run(
+                streak(),
+                records,
+                filters: [
+                  Filter(
+                    fieldRef: refOf('habitId'),
+                    operator: FilterOperator.inList,
+                    value: StringListValue(const ['h1', 'h3']),
+                  ),
+                ],
+                asOf: DateTime(2026, 5, 1),
+              ).okOrNull
+              as TableResult;
+      // h1 and h3 tie on both streaks → entity label ascending.
+      expect(table.columnByLabel('entityId')!.values, [
+        const StringValue('h1'),
+        const StringValue('h3'),
+      ]);
+    });
+
+    test(
+      'a record missing the filtered field fails equals against non-null',
+      () {
+        // h1's records carry the `active` field; h2's omit it. The
+        // absent field is treated as null, which never equals a
+        // non-null filter value — so h2 is excluded.
+        final records = [
+          record(id: 'h1', day: 1, status: 'done', active: true),
+          record(id: 'h2', day: 1, status: 'done'),
+        ];
+        final table =
+            run(
+                  streak(),
+                  records,
+                  filters: [activeIsTrue()],
+                  asOf: DateTime(2026, 5, 1),
+                ).okOrNull
+                as TableResult;
+        expect(table.rowCount, 1);
+        expect(
+          table.columnByLabel('entityId')!.values.single,
+          const StringValue('h1'),
+        );
+      },
+    );
+
+    test('asOf precondition fires even when filters remove every record', () {
+      // The asOf requirement is a caller-contract check, independent
+      // of data — it fires even when the filters would leave no
+      // records to compute over.
+      final result = run(
+        streak(),
+        [record(id: 'h1', day: 1, status: 'done', active: false)],
+        filters: [activeIsTrue()],
         // asOf intentionally omitted
       );
       expect(result.isErr, isTrue);

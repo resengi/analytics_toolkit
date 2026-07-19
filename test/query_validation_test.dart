@@ -348,6 +348,29 @@ void main() {
     });
   });
 
+  group('streak measure — filters are accepted', () {
+    test('streak with a record-level filter validates Ok', () {
+      // Unlike sort/limit/having/groupBys, filters are meaningful for
+      // streak queries — they select the record set the streak
+      // computes over — so the validator accepts them and the
+      // executor honors them.
+      final result = validate(
+        AnalyticsQuerySpec(
+          source: 'events',
+          measures: [streakOnEvents()],
+          filters: [
+            Filter(
+              fieldRef: ref('events', 'kind'),
+              operator: FilterOperator.equals,
+              value: const EnumValue('done'),
+            ),
+          ],
+        ),
+      );
+      expect(result.isOk, isTrue);
+    });
+  });
+
   // ────────────────────────────────────────────────────────────────────
   // groupBys list — cardinality and temporal constraints
   // ────────────────────────────────────────────────────────────────────

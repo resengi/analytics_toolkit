@@ -1028,6 +1028,8 @@ final result = AnalyticsExecutor.execute(
 
 `StreakMeasure` runs its own pipeline and ignores group-bys, sort, limit, and derived operation. The validator rejects queries that try to combine it with explicit grouping (`streakWithExplicitGrouping`) or with other measures (`streakNotCombinable`), so misuse fails fast rather than silently.
 
+Query filters are the exception: they are honored, selecting the record set the streak computes over before per-entity grouping — the same "filters choose the input rows" semantics as every other query. An entity whose records are all excluded by the filters produces no row (it does not appear with a zero streak), and when filters remove only some of an entity's records, its scheduled and completed date sets are built from the surviving records. Absent fields and `NullValue` follow the same filter-match rules as everywhere else (see [Source records](#source-records)).
+
 ## Persistence
 
 `AnalyticsWidgetSpec` is the persisted dashboard-widget unit. It carries identity, ordering, timestamps, and three opaque JSON payloads:
@@ -1159,7 +1161,7 @@ Bulk operations do not piggyback on `widgetSet` — multi-widget restore is out 
 
 2. **Type-check records once** — after validation, the executor walks the records once and rejects any whose `TypedValue` subtype disagrees with the declared `FieldType` on the source, returning `Err(sourceRecordTypeMismatch)`. After this pass, every downstream engine can dispatch on the declared field type without runtime sniffing.
 
-3. **Branch by measure and grouping** — `StreakMeasure` queries take their own pipeline (no group-bys, no derived op, no sort, no limit). Other queries dispatch on `(groupBys.length, measures.length)`: no group-by with one measure → scalar; one group-by with one measure → single series; two group-bys with one measure → multi-series; one group-by with multiple measures → multi-measure series; everything else → table.
+3. **Branch by measure and grouping** — after the record-level filter pass (`query.filters` apply to every pipeline, streak included), `StreakMeasure` queries take their own pipeline (no group-bys, no derived op, no sort, no limit). Other queries dispatch on `(groupBys.length, measures.length)`: no group-by with one measure → scalar; one group-by with one measure → single series; two group-bys with one measure → multi-series; one group-by with multiple measures → multi-measure series; everything else → table.
 
 4. **Densify temporal series** — when the query uses `TimeGroupBy` and the caller supplies a `dateRange` (and `densify` is `true`), the executor walks the range bucket-by-bucket via `TimeGrainArithmetic.startOfBucket`/`nextBucketStart` and inserts synthetic empty buckets for any gap. Additive aggregations get a typed zero; non-additive get `null`. Densification is data-only and happens after aggregation, before user sort.
 
