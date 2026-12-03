@@ -8,11 +8,11 @@
 //
 // Run from the `example/` directory:
 //
-//   dart run
+//   dart run lib/main.dart
 //
 // To run a single section, pass its number on the command line:
 //
-//   dart run example/lib/main.dart 5
+//   dart run lib/main.dart 5
 
 // ignore_for_file: avoid_print
 

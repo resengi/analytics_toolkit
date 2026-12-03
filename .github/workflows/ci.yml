@@ -6,30 +6,39 @@ on:
       - main
   pull_request:
 
-env:
-  GIT_CONFIG_COUNT: 1
-  GIT_CONFIG_KEY_0: safe.directory
-  GIT_CONFIG_VALUE_0: /usr/local/flutter
-
 jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
-    container: instrumentisto/flutter:latest
     if: github.actor != 'resengi-release-bot[bot]'
 
     steps:
-      - uses: actions/checkout@v4
-      - run: flutter pub get
-      - run: flutter analyze
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart analyze --fatal-infos
 
   test:
     name: Test
     runs-on: ubuntu-latest
-    container: instrumentisto/flutter:latest
     if: github.actor != 'resengi-release-bot[bot]'
-    
+
     steps:
-      - uses: actions/checkout@v4
-      - run: flutter pub get
-      - run: flutter test
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart test
+
+  test-oldest:
+    name: Test on the oldest Dart supported
+    runs-on: ubuntu-latest
+    if: github.actor != 'resengi-release-bot[bot]'
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+        with:
+          # The oldest Dart pubspec.yaml's environment allows.
+          sdk: 3.10.1
+      - run: dart pub get
+      - run: dart test
