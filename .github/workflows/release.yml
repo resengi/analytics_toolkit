@@ -8,13 +8,6 @@ on:
     branches:
       - main
 
-env:
-  GIT_CONFIG_COUNT: 2
-  GIT_CONFIG_KEY_0: safe.directory
-  GIT_CONFIG_VALUE_0: /usr/local/flutter
-  GIT_CONFIG_KEY_1: safe.directory
-  GIT_CONFIG_VALUE_1: /__w/analytics_toolkit/analytics_toolkit
-
 permissions:
   contents: write
   id-token: write
@@ -27,7 +20,6 @@ jobs:
   version:
     name: "Version"
     runs-on: ubuntu-latest
-    container: instrumentisto/flutter:latest
 
     permissions:
       contents: read
@@ -43,17 +35,18 @@ jobs:
       has_changes: ${{ steps.capture.outputs.has_changes }}
     
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      
+
+      - uses: dart-lang/setup-dart@v1
+
       - name: Save original pubspec (for later restoration)
         run: cp pubspec.yaml pubspec.yaml.orig
 
       - name: Install Melos
         run: |
           dart pub global activate melos
-          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
           dart pub add melos --dev
 
       - name: Inject Melos workspace config into pubspec.yaml
@@ -81,7 +74,10 @@ jobs:
           echo "::notice::Versioning since $LAST_TAG"
 
       - name: Bump version (local files only — no git tag, no commit)
-        run: melos version --no-git-commit-version --diff="${{ steps.lasttag.outputs.tag }}..HEAD" --yes
+        run: >-
+          melos version --no-git-commit-version
+          --diff="${{ steps.lasttag.outputs.tag }}..HEAD"
+          --yes
 
       - name: Capture version and detect changes
         id: capture
@@ -129,7 +125,7 @@ jobs:
 
       - name: Upload versioned files as artifact
         if: steps.capture.outputs.has_changes == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: versioned-files
           path: |
@@ -142,23 +138,22 @@ jobs:
     needs: version
     if: needs.version.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
-    container: instrumentisto/flutter:latest
     environment: release
 
     steps:
       - name: Generate app token
         id: app-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: versioned-files
 
